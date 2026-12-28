@@ -12,7 +12,17 @@
         "data_description": {
           "username": "Die E-Mail-Adresse deines eniserv.de Accounts",
           "password": "Das Passwort deines eniserv.de Accounts",
-          "station_id": "Die ID deiner Station, z. B. B827EB5AF619"
+          "station_id": "Die ID deiner Station, z. B. 001122AABBCC"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut anmelden",
+        "description": "eniserv.de hat die Anmeldung von {username} abgelehnt. Bitte gib das aktuelle Passwort ein.",
+        "data": {
+          "password": "Passwort"
+        },
+        "data_description": {
+          "password": "Das Passwort deines eniserv.de Accounts"
         }
       }
     },
@@ -23,7 +33,8 @@
       "unknown": "Unbekannter Fehler. Bitte prüfe die Logs."
     },
     "abort": {
-      "already_configured": "Diese Station ist bereits eingerichtet."
+      "already_configured": "Diese Station ist bereits eingerichtet.",
+      "reauth_successful": "Die erneute Anmeldung war erfolgreich."
     }
   },
   "entity": {

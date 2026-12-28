@@ -4,8 +4,6 @@
 > [!IMPORTANT]
 > __Please note__, _that this integration is __not official__, nor is it supported by enisyst. I (saschaspeidel) am not affiliated with enisyst in any way. This integration is based on the eni.charge app and some reverse engineering_.
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
-
 This custom integration connects Home Assistant to **enisyst** wallbox charging stations managed via [eniserv.de](https://eniserv.de).
 
 ## Features
@@ -15,12 +13,18 @@ This custom integration connects Home Assistant to **enisyst** wallbox charging 
 - Background cookie refresh for the WordPress-based login
 - Config Flow UI setup
 
-## Installation via HACS
+## Installation via the Marketplace
 
-1. Open HACS → Integrations → ⋮ → Custom Repositories
-2. Add your GitHub repository URL and select category **Integration**
+Home Assistant 2026.11 and newer (the Marketplace replaces HACS):
+
+1. Open **Settings → Marketplace → Add from link**
+2. Enter `saschaspeidel/ha-enisyst`
 3. Install **enisyst Wallbox**
 4. Restart Home Assistant
+
+Older Home Assistant versions: open HACS → ⋮ → Custom repositories, add `https://github.com/saschaspeidel/ha-enisyst` with category **Integration**, install it and restart.
+
+The integration icon is shown from Home Assistant 2026.3 on.
 
 ## Manual Installation
 
@@ -33,7 +37,7 @@ Go to **Settings → Devices & Services → Add Integration** and search for **e
 You will need:
 - **Username** (your eniserv.de login e-mail)
 - **Password**
-- **Station ID** (e.g. `B827EB5AF619`)
+- **Station ID** (e.g. `001122AABBCC`)
 
 ## Sensors per Charger
 
@@ -44,8 +48,8 @@ You will need:
 | Power | W | Current charging power |
 | Current | A | Assigned charging current |
 | Max Current | A | Maximum allowed current |
-| Charged Energy | Wh | Energy charged in current session |
-| Charging Time | s | Duration of current session |
+| Charged Energy | kWh | Energy charged in current session |
+| Charging Time | h | Duration of current session |
 | Mode | – | Charging mode (normal, …) |
 | Enabled | – | Whether the charger is enabled |
 | OCPP Connected | – | OCPP connection state |
@@ -54,4 +58,6 @@ You will need:
 
 ## Cookie Refresh
 
-The WordPress session cookie is automatically renewed every **20 hours** in the background. No manual re-authentication needed.
+The WordPress session cookie is automatically renewed every **20 hours** in the background. If eniserv.de ends the session earlier, the integration logs in again on its own.
+
+If eniserv.de rejects the password, for example after you changed it, Home Assistant asks for the new one. You do not need to remove the integration.

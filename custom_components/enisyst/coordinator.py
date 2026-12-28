@@ -5,7 +5,9 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EnisystApiClient, EnisystApiError, EnisystAuthError
@@ -25,12 +27,18 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     consecutive failed polls is UpdateFailed raised, which causes HA
     to mark entities as unavailable. During the tolerance window the
     last known good data is silently kept.
+
+    Rejected credentials are not tolerated: they start the
+    reauthentication dialog right away.
     """
 
-    def __init__(self, hass: HomeAssistant, client: EnisystApiClient) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, client: EnisystApiClient
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
         )
@@ -41,8 +49,10 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch latest charger data, tolerating short API outages."""
         try:
-            chargepoints = await self._fetch_with_auth_retry()
-        except (EnisystAuthError, EnisystApiError) as exc:
+            chargepoints = await self.client.async_get_chargepoints()
+        except EnisystAuthError as exc:
+            raise ConfigEntryAuthFailed(str(exc)) from exc
+        except EnisystApiError as exc:
             self._failure_count += 1
             _LOGGER.warning(
                 "enisyst API call failed (attempt %d/%d): %s",
@@ -67,13 +77,3 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Successful call – reset failure counter
         self._failure_count = 0
         return {cp["serialnumber"]: cp for cp in chargepoints if "serialnumber" in cp}
-
-    async def _fetch_with_auth_retry(self) -> list[dict[str, Any]]:
-        """Attempt API fetch; on auth error re-login once and retry."""
-        try:
-            return await self.client.async_get_chargepoints()
-        except EnisystAuthError:
-            _LOGGER.warning("Session expired – re-logging in")
-            self.client._last_login = 0.0
-            await self.client.async_login()
-            return await self.client.async_get_chargepoints()

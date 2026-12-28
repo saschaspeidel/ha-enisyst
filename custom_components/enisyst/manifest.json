@@ -1,12 +1,21 @@
 {
   "domain": "enisyst",
   "name": "enisyst Wallbox",
-  "version": "1.0.3",
-  "documentation": "https://github.com/saschaspeidel/ha-enisyst",
-  "issue_tracker": "https://github.com/saschaspeidel/ha-enisyst/issues",
+  "categories": [
+    "energy.ev_charging"
+  ],
+  "codeowners": [
+    "@saschaspeidel"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [],
-  "codeowners": ["@saschaspeidel"],
-  "requirements": [],
+  "documentation": "https://github.com/saschaspeidel/ha-enisyst",
+  "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "config_flow": true
+  "issue_tracker": "https://github.com/saschaspeidel/ha-enisyst/issues",
+  "requirements": [],
+  "version": "1.0.4"
 }
