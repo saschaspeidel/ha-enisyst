@@ -12,7 +12,17 @@
         "data_description": {
           "username": "The e-mail address of your eniserv.de account",
           "password": "The password of your eniserv.de account",
-          "station_id": "The ID of your station, e.g. B827EB5AF619"
+          "station_id": "The ID of your station, e.g. 001122AABBCC"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "eniserv.de rejected the credentials of {username}. Please enter the current password.",
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "The password of your eniserv.de account"
         }
       }
     },
@@ -23,7 +33,8 @@
       "unknown": "Unknown error. Please check the logs."
     },
     "abort": {
-      "already_configured": "This station is already configured."
+      "already_configured": "This station is already configured.",
+      "reauth_successful": "Signed in again successfully."
     }
   },
   "entity": {
