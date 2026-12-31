@@ -1,5 +1,4 @@
 """enisyst API client with automatic WordPress cookie refresh."""
-from __future__ import annotations
 
 import asyncio
 import logging
@@ -50,6 +49,7 @@ class EnisystApiClient:
         station_id: str,
         session: aiohttp.ClientSession,
     ) -> None:
+        """Initialize the client."""
         self._username = username
         self._password = password
         self._station_id = station_id
@@ -142,42 +142,13 @@ class EnisystApiClient:
     # ------------------------------------------------------------------
 
     async def async_get_chargepoints(self) -> list[dict[str, Any]]:
-        """GET /enilyser/{station}/apiv4/objects/ls – list all chargers."""
+        """GET /enilyser/{station}/apiv4/objects/ls - list all chargers."""
         await self.async_ensure_authenticated()
         url = f"{API_BASE}/{self._station_id}/apiv4/objects/ls"
-        return await self._get_json(url)
-
-    async def async_get_assigned_chargepoints(self) -> list[dict[str, Any]]:
-        """GET /enilyser/{station}/getassignedchargepoints."""
-        await self.async_ensure_authenticated()
-        url = (
-            f"{API_BASE}/{self._station_id}/getassignedchargepoints"
-            f"?reference={self._username}"
-        )
-        return await self._get_json(url)
-
-    async def async_get_allowed_charging_modes(self) -> list[Any]:
-        """GET /enilyser/{station}/getallowedchargingmodes."""
-        await self.async_ensure_authenticated()
-        url = (
-            f"{API_BASE}/{self._station_id}/getallowedchargingmodes"
-            f"?reference={self._username}"
-        )
-        return await self._get_json(url)
-
-    async def async_check_park_manager(self) -> bool:
-        """GET /enilyser/{station}/whitelist/checkIfChargingParkManager."""
-        await self.async_ensure_authenticated()
-        url = (
-            f"{API_BASE}/{self._station_id}/whitelist/checkIfChargingParkManager"
-            f"?reference={self._username}"
-        )
-        async with self._session.get(
-            url, headers={"User-Agent": USER_AGENT}
-        ) as resp:
-            resp.raise_for_status()
-            text = await resp.text()
-            return text.strip().lower() == "true"
+        chargepoints = await self._get_json(url)
+        if not isinstance(chargepoints, list):
+            raise EnisystApiError("API response is not a list of chargers")
+        return chargepoints
 
     # ------------------------------------------------------------------
     # Internal helpers

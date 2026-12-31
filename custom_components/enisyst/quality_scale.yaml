@@ -1,0 +1,82 @@
+# Self-assessment against the Home Assistant Integration Quality Scale.
+# Custom integrations are not rated officially.
+rules:
+  # Bronze
+  action-setup: &no_actions
+    status: exempt
+    comment: The integration has no actions.
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency: &no_dependencies
+    status: exempt
+    comment: The integration has no external dependencies.
+  docs-actions: *no_actions
+  docs-conditions:
+    status: exempt
+    comment: The integration has no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration has no triggers.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions: *no_actions
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: The integration has no options.
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery-update-info: &no_discovery
+    status: exempt
+    comment: Chargers are only reachable through the cloud service.
+  discovery: *no_discovery
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices: done
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: There is no problem a user could fix besides the credentials.
+  stale-devices:
+    status: done
+    comment: >-
+      The API is undocumented, so a missing charger may be temporary. Users can
+      delete such a device manually.
+
+  # Platinum
+  async-dependency: *no_dependencies
+  inject-websession: done
+  strict-typing: done

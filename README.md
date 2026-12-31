@@ -6,12 +6,25 @@
 
 This custom integration connects Home Assistant to **enisyst** wallbox charging stations managed via [eniserv.de](https://eniserv.de).
 
+> [!WARNING]
+> **Breaking changes in 1.1.0**
+> - Four values per charger are now binary sensors. `sensor.…` becomes `binary_sensor.…`, and `True`/`False` becomes `on`/`off`: *Enabled*, *OCPP Connected*, *Modbus Connected*, *Plug & Charge*. The old sensors are removed during the update. Their history is not carried over. Adjust automations, scripts and dashboards that use them.
+> - Home Assistant 2026.10 or newer is required.
+>
+> All other entity IDs stay the same.
+
 ## Features
 
-- Automatic discovery of all assigned charging points for a given station ID
-- Live sensor data for each charger (status, power, current, energy, mode, etc.)
-- Background cookie refresh for the WordPress-based login
-- Config Flow UI setup
+- Finds all charging points of a station, including ones added later
+- Live values for each charger: status, power, current, energy, mode and more
+- Logs in again on its own when the session ends
+- Setup, account change and new password in the Home Assistant UI
+
+## Use cases
+
+- See at a glance whether a charging point is free
+- Get a notification when charging is finished
+- Track the energy per charging session
 
 ## Installation via the Marketplace
 
@@ -34,30 +47,89 @@ Copy the `custom_components/enisyst` folder into your HA `config/custom_componen
 
 Go to **Settings → Devices & Services → Add Integration** and search for **enisyst**.
 
-You will need:
-- **Username** (your eniserv.de login e-mail)
-- **Password**
-- **Station ID** (e.g. `001122AABBCC`)
+| Field | Description |
+|---|---|
+| Username | E-mail address of your eniserv.de account |
+| Password | Password of your eniserv.de account |
+| Station ID | ID of your station, e.g. `001122AABBCC` |
 
-## Sensors per Charger
+To use another account later, open the integration, select ⋮ and then **Reconfigure**. Entities and history are kept. If eniserv.de rejects the password, Home Assistant asks for the new one by itself.
 
-| Sensor | Unit | Description |
+## Supported devices
+
+All charging points that are assigned to a station on eniserv.de should work. The integration is tested with Alfen chargers. Stations that are not connected to eniserv.de are not supported.
+
+## Entities per charger
+
+### Sensors
+
+| Entity | Unit | Description |
 |---|---|---|
-| Status | – | OCPP status (A=free, B=occupied, C=charging, …) |
-| Status Text | – | Human-readable status |
+| Status | - | Status code (A = free, B = occupied, C = charging, …) |
+| Status Text | - | Status in words, as sent by eniserv.de |
 | Power | W | Current charging power |
-| Current | A | Assigned charging current |
+| Current | A | Assigned charging current, also while nothing is charging |
+| CM Current | A | Current assigned by the charging management |
 | Max Current | A | Maximum allowed current |
-| Charged Energy | kWh | Energy charged in current session |
-| Charging Time | h | Duration of current session |
-| Mode | – | Charging mode (normal, …) |
-| Enabled | – | Whether the charger is enabled |
-| OCPP Connected | – | OCPP connection state |
-| Modbus Connected | – | Modbus connection state |
-| Firmware | – | Charger firmware version |
+| Min Current | A | Minimum current |
+| Charged Energy | kWh | Energy of the current session |
+| Charging Time | h | Duration of the current session |
+| Charging Mode | - | Charging mode (normal, …) |
+| Active User ID | - | User of the current session |
+| Firmware | - | Firmware version, disabled by default |
+| Regulation Reason | - | Reason for a reduced current, disabled by default |
 
-## Cookie Refresh
+### Binary sensors
 
-The WordPress session cookie is automatically renewed every **20 hours** in the background. If eniserv.de ends the session earlier, the integration logs in again on its own.
+| Entity | Description |
+|---|---|
+| Enabled | Value `enabled` from eniserv.de |
+| OCPP Connected | Whether the OCPP connection is up |
+| Modbus Connected | Whether the Modbus connection is up |
+| Plug & Charge | Value `plugAndCharge` from eniserv.de |
 
-If eniserv.de rejects the password, for example after you changed it, Home Assistant asks for the new one. You do not need to remove the integration.
+## Data updates
+
+The integration polls eniserv.de every **30 seconds** and renews the login every 20 hours. After five failed polls in a row (about 2.5 minutes), the entities become unavailable until eniserv.de answers again.
+
+New chargers appear automatically. If a charger is no longer reported, its entities become unavailable, and you can delete the device in Home Assistant.
+
+## Example
+
+Send a notification when a charging session ends. Replace the entity and the notification action with your own:
+
+```yaml
+alias: Charging finished
+triggers:
+  - trigger: state
+    entity_id: sensor.my_charger_status
+    from: "C"
+    not_to:
+      - unavailable
+      - unknown
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ states('sensor.my_charger_charged_energy') }} kWh charged."
+```
+
+## Known limitations
+
+- Read only: charging cannot be started, stopped or limited.
+- An internet connection is required, because all data comes from eniserv.de.
+- eniserv.de reports the charged energy in whole kWh.
+- The interface of eniserv.de is not documented and can change at any time.
+
+## Troubleshooting
+
+- **Sign-in fails:** Check the account on [eniserv.de](https://eniserv.de/login/).
+- **No charging points found:** Check the station ID and whether the charging points are assigned to your account.
+- **Entities are unavailable:** eniserv.de is probably not reachable. The integration recovers on its own. The cause is in **Settings → System → Logs**.
+- **Report a problem:** Open the integration, select ⋮ and then **Download diagnostics**, and attach the file to an [issue](https://github.com/saschaspeidel/ha-enisyst/issues). The integration's own part contains no account data, station ID or serial numbers. Check the file before you share it.
+
+## Removal
+
+1. Open **Settings → Devices & Services → enisyst Wallbox**.
+2. Select ⋮ and then **Delete**.
+3. Remove the integration in the Marketplace or delete the folder `custom_components/enisyst`.
+4. Restart Home Assistant.

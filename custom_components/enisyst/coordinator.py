@@ -1,8 +1,7 @@
 """DataUpdateCoordinator for enisyst Wallbox."""
-from __future__ import annotations
 
-import logging
 from datetime import timedelta
+import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -19,22 +18,27 @@ _LOGGER = logging.getLogger(__name__)
 # At 30s poll interval this means ~2.5 minutes of tolerance.
 FAILURE_TOLERANCE = 5
 
+type EnisystConfigEntry = ConfigEntry[EnisystCoordinator]
 
-class EnisystCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Polls the eniserv.de API and provides data to all sensors.
+
+class EnisystCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
+    """Poll the eniserv.de API and provide the chargers by serial number.
 
     Consecutive failures are counted. Only after FAILURE_TOLERANCE
     consecutive failed polls is UpdateFailed raised, which causes HA
     to mark entities as unavailable. During the tolerance window the
-    last known good data is silently kept.
+    last known good data is kept.
 
     Rejected credentials are not tolerated: they start the
     reauthentication dialog right away.
     """
 
+    config_entry: EnisystConfigEntry
+
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, client: EnisystApiClient
+        self, hass: HomeAssistant, entry: EnisystConfigEntry, client: EnisystApiClient
     ) -> None:
+        """Initialize the coordinator."""
         super().__init__(
             hass,
             _LOGGER,
@@ -44,36 +48,35 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         # Counts consecutive failed API calls
-        self._failure_count: int = 0
+        self.failure_count = 0
 
-    async def _async_update_data(self) -> dict[str, Any]:
+    async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Fetch latest charger data, tolerating short API outages."""
         try:
             chargepoints = await self.client.async_get_chargepoints()
         except EnisystAuthError as exc:
-            raise ConfigEntryAuthFailed(str(exc)) from exc
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from exc
         except EnisystApiError as exc:
-            self._failure_count += 1
-            _LOGGER.warning(
-                "enisyst API call failed (attempt %d/%d): %s",
-                self._failure_count,
-                FAILURE_TOLERANCE,
-                exc,
-            )
-            if self._failure_count >= FAILURE_TOLERANCE:
-                # Exceeded tolerance – let HA mark entities unavailable
-                raise UpdateFailed(
-                    f"enisyst API unreachable after {self._failure_count} attempts: {exc}"
-                ) from exc
+            self.failure_count += 1
 
-            # Return last known good data so entities stay available
-            if self.data:
-                _LOGGER.debug("Returning cached data during outage window")
+            # self.data is None until the first successful poll
+            if self.data and self.failure_count < FAILURE_TOLERANCE:
+                _LOGGER.debug(
+                    "Keeping last data after failed poll %d of %d: %s",
+                    self.failure_count,
+                    FAILURE_TOLERANCE,
+                    exc,
+                )
                 return self.data
 
-            # No cached data yet (e.g. first poll) – must raise
-            raise UpdateFailed(f"enisyst API error on first poll: {exc}") from exc
+            # The base class logs this once, and once more on recovery
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(exc)},
+            ) from exc
 
-        # Successful call – reset failure counter
-        self._failure_count = 0
+        self.failure_count = 0
         return {cp["serialnumber"]: cp for cp in chargepoints if "serialnumber" in cp}

@@ -24,6 +24,18 @@
         "data_description": {
           "password": "Das Passwort deines eniserv.de Accounts"
         }
+      },
+      "reconfigure": {
+        "title": "Konto ändern",
+        "description": "Gib das eniserv.de Konto für die Station {station_id} ein. Entitäten und Verlauf bleiben erhalten.",
+        "data": {
+          "username": "Benutzername (E-Mail)",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Die E-Mail-Adresse deines eniserv.de Accounts",
+          "password": "Das Passwort deines eniserv.de Accounts"
+        }
       }
     },
     "error": {
@@ -34,28 +46,73 @@
     },
     "abort": {
       "already_configured": "Diese Station ist bereits eingerichtet.",
-      "reauth_successful": "Die erneute Anmeldung war erfolgreich."
+      "reauth_successful": "Die erneute Anmeldung war erfolgreich.",
+      "reconfigure_successful": "Das Konto wurde geändert."
     }
   },
   "entity": {
+    "binary_sensor": {
+      "enabled": {
+        "name": "Aktiviert"
+      },
+      "ocpp_connected": {
+        "name": "OCPP verbunden"
+      },
+      "modbus_connected": {
+        "name": "Modbus verbunden"
+      },
+      "plug_and_charge": {
+        "name": "Plug & Charge"
+      }
+    },
     "sensor": {
-      "status": {"name": "Status"},
-      "status_text": {"name": "Status Text"},
-      "power": {"name": "Leistung"},
-      "current": {"name": "Ladestrom"},
-      "cm_current": {"name": "LM-Strom"},
-      "max_current": {"name": "Max. Strom"},
-      "min_current": {"name": "Min. Strom"},
-      "charged_energy": {"name": "Geladene Energie"},
-      "charging_time": {"name": "Ladezeit"},
-      "mode": {"name": "Lademodus"},
-      "enabled": {"name": "Aktiviert"},
-      "ocpp_connected": {"name": "OCPP verbunden"},
-      "modbus_connected": {"name": "Modbus verbunden"},
-      "firmware": {"name": "Firmware"},
-      "regulation_reason": {"name": "Regelungsgrund"},
-      "user_id": {"name": "Aktiver Benutzer"},
-      "plug_and_charge": {"name": "Plug & Charge"}
+      "status": {
+        "name": "Status"
+      },
+      "status_text": {
+        "name": "Status Text"
+      },
+      "power": {
+        "name": "Leistung"
+      },
+      "current": {
+        "name": "Ladestrom"
+      },
+      "cm_current": {
+        "name": "LM-Strom"
+      },
+      "max_current": {
+        "name": "Max. Strom"
+      },
+      "min_current": {
+        "name": "Min. Strom"
+      },
+      "charged_energy": {
+        "name": "Geladene Energie"
+      },
+      "charging_time": {
+        "name": "Ladezeit"
+      },
+      "mode": {
+        "name": "Lademodus"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "regulation_reason": {
+        "name": "Regelungsgrund"
+      },
+      "user_id": {
+        "name": "Aktiver Benutzer"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "eniserv.de ist nicht erreichbar: {error}"
+    },
+    "invalid_auth": {
+      "message": "eniserv.de hat die Anmeldung abgelehnt."
     }
   }
 }
