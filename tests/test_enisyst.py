@@ -3,21 +3,31 @@
 Author: Sascha Speidel
 Created: 2026-12-28
 """
+
 import asyncio
+import logging
 from unittest.mock import patch
 
 import aiohttp
-import pytest
 from aiohttp import web
-from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.enisyst import api
+from custom_components.enisyst import api, async_remove_config_entry_device
 from custom_components.enisyst.const import DOMAIN
 from custom_components.enisyst.coordinator import FAILURE_TOLERANCE
+from custom_components.enisyst.diagnostics import async_get_config_entry_diagnostics
 
 DATA = {"username": "user@example.com", "password": "old", "station_id": "001122AABBCC"}
+UNIQUE_ID = "user@example.com_001122AABBCC"
 LOGIN_FORM = '<form><input name="log"><input name="pwd"></form>'
 
 
@@ -31,6 +41,17 @@ class FakeServer:
         self.status = 200
         self.delay = 0.0
         self.unauthenticated_status = 307
+        self.chargers = [
+            {
+                "serialnumber": "S1",
+                "Bezeichnung": "Box",
+                "power": 7000,
+                "ocppConnected": True,
+                "enabled": False,
+                "firmware": "6.6",
+                "userId": "secret-card",
+            }
+        ]
 
     async def login(self, request: web.Request) -> web.Response:
         if self.status != 200:
@@ -43,7 +64,7 @@ class FakeServer:
                 return resp
         return web.Response(text=LOGIN_FORM, content_type="text/html")
 
-    async def chargers(self, request: web.Request) -> web.Response:
+    async def list_chargers(self, request: web.Request) -> web.Response:
         await asyncio.sleep(self.delay)
         if self.status != 200:
             return web.Response(status=self.status)
@@ -51,9 +72,7 @@ class FakeServer:
             return web.Response(
                 status=self.unauthenticated_status, headers={"Location": "/login/"}
             )
-        return web.json_response(
-            [{"serialnumber": "S1", "Bezeichnung": "Box", "power": 7000}]
-        )
+        return web.json_response(self.chargers)
 
 
 @pytest.fixture
@@ -62,7 +81,7 @@ async def server(hass, socket_enabled):
     fake = FakeServer()
     app = web.Application()
     app.router.add_route("*", "/login/", fake.login)
-    app.router.add_get("/enilyser/{station}/apiv4/objects/ls", fake.chargers)
+    app.router.add_get("/enilyser/{station}/apiv4/objects/ls", fake.list_chargers)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -95,7 +114,9 @@ async def server(hass, socket_enabled):
 
 async def setup_entry(hass) -> MockConfigEntry:
     """Add and set up a config entry."""
-    entry = MockConfigEntry(domain=DOMAIN, data=DATA)
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id=UNIQUE_ID, minor_version=2
+    )
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -134,18 +155,18 @@ async def test_setup_retries_if_server_has_a_problem(hass, server, problem):
 async def test_expired_session_logs_in_again(hass, server, status):
     server.unauthenticated_status = status
     entry = await setup_entry(hass)
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     server.session += 1
     await coordinator.async_refresh()
     assert coordinator.last_update_success
-    assert coordinator._failure_count == 0
+    assert coordinator.failure_count == 0
     assert server.logins == 2
 
 
 @pytest.mark.parametrize("problem", ["api_error", "timeout", "login_error"])
 async def test_outage_is_tolerated_then_unavailable(hass, server, problem):
     entry = await setup_entry(hass)
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     if problem == "timeout":
         server.delay = 2
     else:
@@ -170,7 +191,7 @@ async def test_changed_password_starts_reauth_and_recovers(hass, server):
     entry = await setup_entry(hass)
     server.password = "new"
     server.session += 1
-    await hass.data[DOMAIN][entry.entry_id].async_refresh()
+    await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     (flow,) = reauth_flows(hass)
 
@@ -191,21 +212,209 @@ async def test_changed_password_starts_reauth_and_recovers(hass, server):
 
 async def test_rejected_login_ignores_old_cookie(hass, server):
     entry = await setup_entry(hass)
-    client = hass.data[DOMAIN][entry.entry_id].client
+    client = entry.runtime_data.client
     server.password = "new"
     with pytest.raises(api.EnisystAuthError):
         await client.async_login()
 
 
-async def test_user_flow(hass, server):
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**DATA, "password": "wrong"}
-    )
-    assert result["errors"] == {"base": "invalid_auth"}
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], DATA)
+async def start_flow(hass, source, entry=None):
+    """Open a config flow and return the first form."""
+    context = {"source": source}
+    if entry:
+        context["entry_id"] = entry.entry_id
+    return await hass.config_entries.flow.async_init(DOMAIN, context=context)
+
+
+@pytest.mark.parametrize(
+    ("problem", "error"),
+    [
+        ("password", "invalid_auth"),
+        ("server", "cannot_connect"),
+        ("empty", "no_chargepoints"),
+        ("bug", "unknown"),
+    ],
+)
+async def test_user_flow_recovers_from_errors(hass, server, problem, error):
+    chargers = server.chargers
+    if problem == "password":
+        server.password = "other"
+    elif problem == "server":
+        server.status = 503
+    elif problem == "empty":
+        server.chargers = []
+    flow = await start_flow(hass, SOURCE_USER)
+    with patch.object(
+        api.EnisystApiClient,
+        "async_get_chargepoints",
+        autospec=True,
+        side_effect=RuntimeError
+        if problem == "bug"
+        else api.EnisystApiClient.async_get_chargepoints,
+    ):
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], DATA)
+    assert result["errors"] == {"base": error}
+
+    server.password, server.status, server.chargers = "old", 200, chargers
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], DATA)
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == DATA
+    assert result["result"].unique_id == UNIQUE_ID
+
+
+async def test_user_flow_rejects_duplicate(hass, server):
+    await setup_entry(hass)
+    flow = await start_flow(hass, SOURCE_USER)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], DATA)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_reconfigure_changes_account(hass, server):
+    entry = await setup_entry(hass)
+    flow = await start_flow(hass, SOURCE_RECONFIGURE, entry)
+    server.password = "new"
+    account = {"username": "new@example.com", "password": "wrong"}
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], account)
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    account["password"] = "new"
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], account)
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {**DATA, **account}
+    assert entry.unique_id == "new@example.com_001122AABBCC"
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_keeps_account_and_changes_password(hass, server):
+    entry = await setup_entry(hass)
+    server.password = "new"
+    flow = await start_flow(hass, SOURCE_RECONFIGURE, entry)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"username": DATA["username"], "password": "new"}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.unique_id == UNIQUE_ID
+
+
+async def test_reconfigure_rejects_account_of_other_entry(hass, server):
+    entry = await setup_entry(hass)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id="other@example.com_001122AABBCC", minor_version=2
+    ).add_to_hass(hass)
+    flow = await start_flow(hass, SOURCE_RECONFIGURE, entry)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"username": "other@example.com", "password": "old"}
+    )
+    assert result["reason"] == "already_configured"
+
+
+async def test_binary_sensors(hass, server):
+    await setup_entry(hass)
+    assert hass.states.get("binary_sensor.box_ocpp_connected").state == "on"
+    assert hass.states.get("binary_sensor.box_enabled").state == "off"
+    # The fake server does not report this value
+    assert hass.states.get("binary_sensor.box_modbus_connected").state == "unknown"
+
+
+async def test_migration_removes_replaced_sensors_only(hass, server):
+    entry = MockConfigEntry(domain=DOMAIN, data=DATA, unique_id=UNIQUE_ID)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for key in ("ocpp_connected", "enabled", "power"):
+        registry.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            f"001122AABBCC_S1_{key}",
+            config_entry=entry,
+            suggested_object_id=f"my_{key}",
+        )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 2
+    assert registry.async_get("sensor.my_ocpp_connected") is None
+    assert registry.async_get("sensor.my_enabled") is None
+    # Other entities keep the ID that the user knows
+    assert hass.states.get("sensor.my_power").state == "7000"
+
+
+async def test_new_and_removed_chargers(hass, server):
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    box_1 = server.chargers[0]
+    server.chargers = [box_1, {"serialnumber": "S2", "power": 1}]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    # A charger without a name uses its serial number
+    assert hass.states.get("sensor.s2_power").state == "1"
+
+    server.chargers = [box_1]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.s2_power").state == "unavailable"
+    assert hass.states.get("sensor.box_power").state == "7000"
+
+    # Only the charger that is gone may be deleted
+    registry = dr.async_get(hass)
+    device_1 = registry.async_get_device_by_identifier((DOMAIN, "S1"), entry.entry_id)
+    device_2 = registry.async_get_device_by_identifier((DOMAIN, "S2"), entry.entry_id)
+    assert device_1.serial_number == "S1"
+    assert device_1.model is None
+    assert not await async_remove_config_entry_device(hass, entry, device_1)
+    assert await async_remove_config_entry_device(hass, entry, device_2)
+
+
+async def test_outage_is_logged_once(hass, server, caplog):
+    entry = await setup_entry(hass)
+    caplog.clear()
+    server.status = 503
+    for _ in range(FAILURE_TOLERANCE + 3):
+        await entry.runtime_data.async_refresh()
+    server.status = 200
+    await entry.runtime_data.async_refresh()
+    messages = [
+        r.getMessage()
+        for r in caplog.records
+        if "enisyst" in r.name and r.levelno >= logging.INFO
+    ]
+    assert len(messages) == 2, messages
+    assert "not reachable" in messages[0]
+    assert "recovered" in messages[1]
+
+
+async def test_diagnostics_contain_no_personal_data(hass, server):
+    entry = await setup_entry(hass)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    (charger,) = result["chargers"]
+    assert charger["values"]["power"] == 7000
+    assert "userId" in charger["other_fields"]
+    for secret in (*DATA.values(), "secret-card", "S1", "Box"):
+        assert f"'{secret}'" not in str(result)
+
+
+@pytest.mark.parametrize("answer", [{"error": "x"}, "not json"])
+async def test_unexpected_answer_is_an_api_error(hass, server, answer):
+    entry = await setup_entry(hass)
+    if answer == "not json":
+        response = web.Response(text="<html></html>")
+        with (
+            patch.object(web, "json_response", return_value=response),
+            pytest.raises(api.EnisystApiError),
+        ):
+            await entry.runtime_data.client.async_get_chargepoints()
+    else:
+        server.chargers = answer
+        with pytest.raises(api.EnisystApiError):
+            await entry.runtime_data.client.async_get_chargepoints()
+
+
+async def test_unreachable_login_page_is_an_api_error(hass, server):
+    entry = await setup_entry(hass)
+    with (
+        patch.object(api, "LOGIN_URL", "http://127.0.0.1:1/login/"),
+        pytest.raises(api.EnisystApiError),
+    ):
+        await entry.runtime_data.client.async_login()

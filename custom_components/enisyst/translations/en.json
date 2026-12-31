@@ -24,6 +24,18 @@
         "data_description": {
           "password": "The password of your eniserv.de account"
         }
+      },
+      "reconfigure": {
+        "title": "Change account",
+        "description": "Enter the eniserv.de account for station {station_id}. Entities and history are kept.",
+        "data": {
+          "username": "Username (e-mail)",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The e-mail address of your eniserv.de account",
+          "password": "The password of your eniserv.de account"
+        }
       }
     },
     "error": {
@@ -34,28 +46,73 @@
     },
     "abort": {
       "already_configured": "This station is already configured.",
-      "reauth_successful": "Signed in again successfully."
+      "reauth_successful": "Signed in again successfully.",
+      "reconfigure_successful": "The account was changed."
     }
   },
   "entity": {
+    "binary_sensor": {
+      "enabled": {
+        "name": "Enabled"
+      },
+      "ocpp_connected": {
+        "name": "OCPP Connected"
+      },
+      "modbus_connected": {
+        "name": "Modbus Connected"
+      },
+      "plug_and_charge": {
+        "name": "Plug & Charge"
+      }
+    },
     "sensor": {
-      "status": {"name": "Status"},
-      "status_text": {"name": "Status Text"},
-      "power": {"name": "Power"},
-      "current": {"name": "Current"},
-      "cm_current": {"name": "CM Current"},
-      "max_current": {"name": "Max Current"},
-      "min_current": {"name": "Min Current"},
-      "charged_energy": {"name": "Charged Energy"},
-      "charging_time": {"name": "Charging Time"},
-      "mode": {"name": "Charging Mode"},
-      "enabled": {"name": "Enabled"},
-      "ocpp_connected": {"name": "OCPP Connected"},
-      "modbus_connected": {"name": "Modbus Connected"},
-      "firmware": {"name": "Firmware"},
-      "regulation_reason": {"name": "Regulation Reason"},
-      "user_id": {"name": "Active User ID"},
-      "plug_and_charge": {"name": "Plug & Charge"}
+      "status": {
+        "name": "Status"
+      },
+      "status_text": {
+        "name": "Status Text"
+      },
+      "power": {
+        "name": "Power"
+      },
+      "current": {
+        "name": "Current"
+      },
+      "cm_current": {
+        "name": "CM Current"
+      },
+      "max_current": {
+        "name": "Max Current"
+      },
+      "min_current": {
+        "name": "Min Current"
+      },
+      "charged_energy": {
+        "name": "Charged Energy"
+      },
+      "charging_time": {
+        "name": "Charging Time"
+      },
+      "mode": {
+        "name": "Charging Mode"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "regulation_reason": {
+        "name": "Regulation Reason"
+      },
+      "user_id": {
+        "name": "Active User ID"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "eniserv.de is not reachable: {error}"
+    },
+    "invalid_auth": {
+      "message": "eniserv.de rejected the credentials."
     }
   }
 }

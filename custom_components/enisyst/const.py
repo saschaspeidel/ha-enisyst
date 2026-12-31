@@ -11,7 +11,7 @@ CONF_STATION_ID = "station_id"
 # How often to poll charger data (seconds)
 SCAN_INTERVAL_SECONDS = 30
 
-# Cookie re-login interval (seconds) – 20 hours
+# Cookie re-login interval (seconds) - 20 hours
 COOKIE_REFRESH_INTERVAL_SECONDS = 20 * 3600
 
 # Upper limit for a single HTTP request (seconds)
