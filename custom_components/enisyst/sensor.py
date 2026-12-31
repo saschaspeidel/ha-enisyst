@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -17,7 +18,7 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
@@ -134,6 +135,14 @@ SENSOR_DESCRIPTIONS: tuple[EnisystSensorEntityDescription, ...] = (
     ),
 )
 
+LAST_SESSION_ENERGY = SensorEntityDescription(
+    key="last_session_energy",
+    translation_key="last_session_energy",
+    native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+    # No state class: this is the result of one session, not a meter
+    device_class=SensorDeviceClass.ENERGY,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -144,10 +153,17 @@ async def async_setup_entry(
     async_add_chargers(
         entry,
         async_add_entities,
-        lambda serial: [
-            EnisystSensorEntity(entry.runtime_data, description, serial)
-            for description in SENSOR_DESCRIPTIONS
-        ],
+        lambda serial: (
+            [
+                EnisystSensorEntity(entry.runtime_data, description, serial)
+                for description in SENSOR_DESCRIPTIONS
+            ]
+            + [
+                EnisystLastSessionSensor(
+                    entry.runtime_data, LAST_SESSION_ENERGY, serial
+                )
+            ]
+        ),
     )
 
 
@@ -160,3 +176,21 @@ class EnisystSensorEntity(EnisystEntity, SensorEntity):
     def native_value(self) -> StateType:
         """Return the current value from coordinator data."""
         return self.entity_description.value_fn(self.charger)
+
+
+class EnisystLastSessionSensor(EnisystEntity, RestoreSensor):
+    """Energy of the last finished session, kept after unplugging the car."""
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the value from before the restart."""
+        await super().async_added_to_hass()
+        if last_data := await self.async_get_last_sensor_data():
+            self._attr_native_value = last_data.native_value
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Take over the energy if a session has just ended."""
+        session = self.coordinator.finished_sessions.get(self._serial)
+        if session and session.energy is not None:
+            self._attr_native_value = session.energy
+        super()._handle_coordinator_update()

@@ -5,6 +5,7 @@ Created: 2026-12-28
 """
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 import logging
 from unittest.mock import patch
 
@@ -16,18 +17,24 @@ from homeassistant.config_entries import (
     SOURCE_USER,
     ConfigEntryState,
 )
+from homeassistant.core import State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_restore_cache_with_extra_data,
+)
 
 from custom_components.enisyst import api, async_remove_config_entry_device
 from custom_components.enisyst.const import DOMAIN
 from custom_components.enisyst.coordinator import FAILURE_TOLERANCE
 from custom_components.enisyst.diagnostics import async_get_config_entry_diagnostics
+from custom_components.enisyst.session import SessionTracker
 
 DATA = {"username": "user@example.com", "password": "old", "station_id": "001122AABBCC"}
 UNIQUE_ID = "user@example.com_001122AABBCC"
+NOON = datetime(2026, 12, 31, 12, tzinfo=UTC)
 LOGIN_FORM = '<form><input name="log"><input name="pwd"></form>'
 
 
@@ -418,3 +425,115 @@ async def test_unreachable_login_page_is_an_api_error(hass, server):
         pytest.raises(api.EnisystApiError),
     ):
         await entry.runtime_data.client.async_login()
+
+
+async def test_finished_session_is_reported_once(hass, server, freezer):
+    box = server.chargers[0]
+    box |= {"status": "A", "chargedEnergy": 0, "chargingTime": 0, "userId": ""}
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    event_id = "event.box_charging_finished"
+    last_id = "sensor.box_last_session"
+    assert hass.states.get(event_id).state == "unknown"
+    assert hass.states.get(last_id).state == "unknown"
+
+    async def poll(seconds, **values):
+        freezer.tick(seconds)
+        box.update(values)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        return hass.states.get(event_id)
+
+    await poll(30, status="C", chargingTime=30, userId="card")
+    state = await poll(600, chargedEnergy=8, chargingTime=630)
+    assert state.state == "unknown"
+
+    # Unplugged while charging: eniserv.de has already reset all values
+    state = await poll(30, status="A", chargedEnergy=0, chargingTime=0, userId="")
+    assert state.state != "unknown"
+    assert state.attributes["event_type"] == "finished"
+    assert state.attributes["energy"] == 8
+    assert state.attributes["duration"] == 630
+    assert state.attributes["user_id"] == "card"
+    assert hass.states.get(last_id).state == "8"
+
+    # Neither another poll nor a short outage fires the event again
+    assert (await poll(30)).state == state.state
+    server.status = 503
+    assert (await poll(30)).state == state.state
+
+
+async def test_last_session_survives_restart(hass, server):
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (
+                State("sensor.box_last_session", "12"),
+                {"native_value": 12, "native_unit_of_measurement": "kWh"},
+            )
+        ],
+    )
+    await setup_entry(hass)
+    assert hass.states.get("sensor.box_last_session").state == "12"
+
+
+def track(*polls):
+    """Send polls of (minute, status, energy, plugged-in seconds) to a tracker."""
+    tracker = SessionTracker()
+    return [
+        tracker.update(
+            {"status": status, "chargedEnergy": energy, "chargingTime": seconds},
+            NOON + timedelta(minutes=minute),
+        )
+        for minute, status, energy, seconds in polls
+    ]
+
+
+def test_pause_counts_as_one_session():
+    results = track(
+        (0, "A", 0, 0),
+        (1, "C", 0, 30),
+        (11, "B", 2, 630),
+        (21, "C", 2, 1230),
+        (26, "B", 3, 1530),
+        (60, "A", 0, 0),
+    )
+    assert [r and r.energy for r in results] == [None, None, 2, None, 3, None]
+    assert results[4].started_at == NOON + timedelta(minutes=1)
+    assert results[4].duration == timedelta(minutes=15)
+
+
+def test_other_car_starts_a_new_session():
+    results = track(
+        (0, "A", 0, 0),
+        (1, "C", 9, 60),
+        (11, "B", 9, 660),
+        # Swapped so fast that no poll showed a free charger
+        (12, "C", 0, 10),
+        (15, "B", 1, 190),
+    )
+    assert results[4].energy == 1
+    assert results[4].duration == timedelta(minutes=3)
+
+
+def test_start_while_charging_and_incomplete_answers():
+    results = track((0, "C", 5, 1800), (1, None, None, None), (2, "B", "?", None))
+    assert results[:2] == [None, None]
+    assert results[2].energy == 5
+    assert results[2].started_at == NOON - timedelta(minutes=30)
+    assert results[2].duration == timedelta(minutes=32)
+
+
+def test_no_event_if_car_only_stays_plugged_in():
+    assert track((0, "B", 5, 60), (1, "A", 0, 0)) == [None, None]
+
+
+async def test_diagnostics_show_only_the_structure_of_meter(hass, server):
+    server.chargers[0]["meter"] = {"energy": 12.5, "ids": ["abc"], "S12345": 1}
+    entry = await setup_entry(hass)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["chargers"][0]["meter_structure"] == {
+        "energy": "float",
+        "ids": ["str"],
+        "**REDACTED**": "int",
+    }
