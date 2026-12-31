@@ -17,6 +17,7 @@ This custom integration connects Home Assistant to **enisyst** wallbox charging 
 
 - Finds all charging points of a station, including ones added later
 - Live values for each charger: status, power, current, energy, mode and more
+- Reports each finished charging session with energy, duration and user
 - Logs in again on its own when the session ends
 - Setup, account change and new password in the Home Assistant UI
 
@@ -68,12 +69,13 @@ All charging points that are assigned to a station on eniserv.de should work. Th
 | Status | - | Status code (A = free, B = occupied, C = charging, …) |
 | Status Text | - | Status in words, as sent by eniserv.de |
 | Power | W | Current charging power |
-| Current | A | Assigned charging current, also while nothing is charging |
+| Assigned Current | A | Assigned charging current, also while nothing is charging |
 | CM Current | A | Current assigned by the charging management |
 | Max Current | A | Maximum allowed current |
 | Min Current | A | Minimum current |
-| Charged Energy | kWh | Energy of the current session |
-| Charging Time | h | Duration of the current session |
+| Charged Energy | kWh | Energy since the car was plugged in |
+| Last Session | kWh | Energy of the last finished session, kept after unplugging |
+| Charging Time | h | Time since the car was plugged in, also while it is not charging |
 | Charging Mode | - | Charging mode (normal, …) |
 | Active User ID | - | User of the current session |
 | Firmware | - | Firmware version, disabled by default |
@@ -87,6 +89,19 @@ All charging points that are assigned to a station on eniserv.de should work. Th
 | OCPP Connected | Whether the OCPP connection is up |
 | Modbus Connected | Whether the Modbus connection is up |
 | Plug & Charge | Value `plugAndCharge` from eniserv.de |
+
+### Events
+
+*Charging finished* fires when the status changes from C (charging) to another one. It has these attributes:
+
+| Attribute | Description |
+|---|---|
+| `energy` | Charged energy in kWh |
+| `duration` | Time spent charging in seconds, without breaks |
+| `started_at`, `ended_at` | Start of charging and end of charging |
+| `user_id` | User of the session, if eniserv.de reports one |
+
+If charging pauses and continues while the car stays plugged in, the event fires at each stop. The values then cover the whole time since the car was plugged in, so do not add them up. Times are accurate to about 30 seconds. If Home Assistant starts while a car is charging, the time of plugging in counts as the start. A session that ends while Home Assistant is not running is not reported.
 
 ## Data updates
 
@@ -102,15 +117,16 @@ Send a notification when a charging session ends. Replace the entity and the not
 alias: Charging finished
 triggers:
   - trigger: state
-    entity_id: sensor.my_charger_status
-    from: "C"
+    entity_id: event.my_charger_charging_finished
+    not_from:
+      - unavailable
     not_to:
       - unavailable
       - unknown
 actions:
   - action: notify.notify
     data:
-      message: "{{ states('sensor.my_charger_charged_energy') }} kWh charged."
+      message: "{{ trigger.to_state.attributes.energy }} kWh charged."
 ```
 
 ## Known limitations

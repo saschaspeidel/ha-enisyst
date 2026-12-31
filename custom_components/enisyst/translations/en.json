@@ -65,6 +65,33 @@
         "name": "Plug & Charge"
       }
     },
+    "event": {
+      "charging_finished": {
+        "name": "Charging finished",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Finished"
+            }
+          },
+          "energy": {
+            "name": "Energy"
+          },
+          "duration": {
+            "name": "Duration in seconds"
+          },
+          "started_at": {
+            "name": "Started at"
+          },
+          "ended_at": {
+            "name": "Ended at"
+          },
+          "user_id": {
+            "name": "User"
+          }
+        }
+      }
+    },
     "sensor": {
       "status": {
         "name": "Status"
@@ -76,7 +103,7 @@
         "name": "Power"
       },
       "current": {
-        "name": "Current"
+        "name": "Assigned Current"
       },
       "cm_current": {
         "name": "CM Current"
@@ -104,6 +131,9 @@
       },
       "user_id": {
         "name": "Active User ID"
+      },
+      "last_session_energy": {
+        "name": "Last Session"
       }
     }
   },

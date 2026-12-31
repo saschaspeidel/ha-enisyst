@@ -4,8 +4,12 @@
       "enabled": { "default": "mdi:power" },
       "plug_and_charge": { "default": "mdi:ev-plug-type2" }
     },
+    "event": {
+      "charging_finished": { "default": "mdi:battery-charging-high" }
+    },
     "sensor": {
       "firmware": { "default": "mdi:chip" },
+      "last_session_energy": { "default": "mdi:history" },
       "mode": { "default": "mdi:tune" },
       "regulation_reason": { "default": "mdi:information" },
       "status": { "default": "mdi:ev-station" },

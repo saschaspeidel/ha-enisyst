@@ -8,9 +8,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import EnisystApiClient, EnisystApiError, EnisystAuthError
 from .const import DOMAIN, SCAN_INTERVAL_SECONDS
+from .session import ChargingSession, SessionTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,9 +51,16 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.client = client
         # Counts consecutive failed API calls
         self.failure_count = 0
+        # Sessions that ended with the latest poll, by serial number
+        self.finished_sessions: dict[str, ChargingSession] = {}
+        self._trackers: dict[str, SessionTracker] = {}
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Fetch latest charger data, tolerating short API outages."""
+        # Listeners are also called after a failed poll. An event must not fire
+        # twice, so the sessions of the previous poll are dropped first.
+        self.finished_sessions = {}
+
         try:
             chargepoints = await self.client.async_get_chargepoints()
         except EnisystAuthError as exc:
@@ -79,4 +88,12 @@ class EnisystCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             ) from exc
 
         self.failure_count = 0
-        return {cp["serialnumber"]: cp for cp in chargepoints if "serialnumber" in cp}
+        chargers = {
+            cp["serialnumber"]: cp for cp in chargepoints if "serialnumber" in cp
+        }
+        now = dt_util.utcnow()
+        for serial, charger in chargers.items():
+            tracker = self._trackers.setdefault(serial, SessionTracker())
+            if session := tracker.update(charger, now):
+                self.finished_sessions[serial] = session
+        return chargers

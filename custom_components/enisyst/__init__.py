@@ -9,7 +9,7 @@ from .api import EnisystApiClient
 from .const import CONF_STATION_ID, DOMAIN
 from .coordinator import EnisystConfigEntry, EnisystCoordinator
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.EVENT, Platform.SENSOR]
 
 # Values that were text sensors ("True"/"False") up to version 1.0.x
 MOVED_TO_BINARY_SENSOR = (

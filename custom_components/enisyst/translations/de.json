@@ -65,6 +65,33 @@
         "name": "Plug & Charge"
       }
     },
+    "event": {
+      "charging_finished": {
+        "name": "Ladevorgang beendet",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Beendet"
+            }
+          },
+          "energy": {
+            "name": "Energie"
+          },
+          "duration": {
+            "name": "Dauer in Sekunden"
+          },
+          "started_at": {
+            "name": "Beginn"
+          },
+          "ended_at": {
+            "name": "Ende"
+          },
+          "user_id": {
+            "name": "Benutzer"
+          }
+        }
+      }
+    },
     "sensor": {
       "status": {
         "name": "Status"
@@ -76,7 +103,7 @@
         "name": "Leistung"
       },
       "current": {
-        "name": "Ladestrom"
+        "name": "Zugewiesener Strom"
       },
       "cm_current": {
         "name": "LM-Strom"
@@ -104,6 +131,9 @@
       },
       "user_id": {
         "name": "Aktiver Benutzer"
+      },
+      "last_session_energy": {
+        "name": "Letzte Ladung"
       }
     }
   },
